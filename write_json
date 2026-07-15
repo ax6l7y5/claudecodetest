@@ -1,0 +1,48 @@
+// --- Validazione input ---
+if (typeof msg.topic !== "string" || msg.topic.length === 0) {
+    node.warn("msg.topic mancante o non è una stringa");
+    return null;
+}
+
+const parts = msg.topic.split(".").filter(p => p.length > 0);
+if (parts.length === 0) {
+    node.warn(`msg.topic "${msg.topic}" non contiene chiavi valide`);
+    return null;
+}
+
+// --- Recupero contesto ---
+let pi = global.get("pi", "file");
+if (typeof pi !== "object" || pi === null || Array.isArray(pi)) {
+    // se "pi" non esiste o è corrotto, riparto da oggetto vuoto
+    pi = {};
+}
+
+// --- Navigazione/creazione dei livelli intermedi ---
+let node_ref = pi;
+for (let i = 0; i < parts.length - 1; i++) {
+    const key = parts[i];
+    if (typeof node_ref[key] !== "object" || node_ref[key] === null || Array.isArray(node_ref[key])) {
+        // conflitto: il livello esiste già come valore scalare (o array)
+        // scelta: sovrascrivo con un oggetto vuoto per fare spazio
+        // (se preferisci proteggere il dato esistente, sostituisci con return null)
+        node.warn(`Conflitto sul percorso "${parts.slice(0, i + 1).join(".")}": valore scalare sovrascritto con oggetto`);
+        node_ref[key] = {};
+    }
+    node_ref = node_ref[key];
+}
+
+// --- Scrittura finale ---
+const leaf = parts[parts.length - 1];
+node_ref[leaf] = msg.payload;
+
+// --- Persistenza ---
+try {
+    global.set("pi", pi, "file");
+} catch (err) {
+    node.error(`Errore nel salvataggio di "pi": ${err.message}`, msg);
+    return null;
+}
+
+// --- Output arricchito (utile per debug/valle) ---
+msg.chiavi = parts;
+return msg;
